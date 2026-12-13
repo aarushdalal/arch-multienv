@@ -24,6 +24,7 @@ COLORS_TOML=""
 BRAND_NAME="MULTIENV"
 CRYPT_LABEL="LUKS2 Encrypted Root"
 NO_INITRAMFS=0
+RESTORE_GUARDS=0
 
 usage() {
   cat <<'EOF'
@@ -33,6 +34,7 @@ Usage: multienv-plymouth-sync [options]
   --brand NAME        Wordmark shown on boot/loading/shutdown (default: MULTIENV)
   --crypt-label TEXT  Device label shown on LUKS card
   --no-initramfs      Update theme assets without rebuilding initramfs
+  --restore-guards    Restore installed Wayland greeter & Plymouth update guards (root)
 EOF
 }
 
@@ -43,10 +45,46 @@ while [[ $# -gt 0 ]]; do
     --brand) BRAND_NAME="$2"; shift 2 ;;
     --crypt-label) CRYPT_LABEL="$2"; shift 2 ;;
     --no-initramfs) NO_INITRAMFS=1; shift ;;
+    --restore-guards) RESTORE_GUARDS=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage; exit 1 ;;
   esac
 done
+
+# Self-heal opted-in update resilience guards when invoked as root (e.g. pacman hook)
+if (( RESTORE_GUARDS == 1 )) && (( EUID == 0 )); then
+  if [[ -f "$PLYMOUTH_DIR/zz-multienv-plymouth.conf" ]]; then
+    install -Dm644 "$PLYMOUTH_DIR/zz-multienv-plymouth.conf" /etc/mkinitcpio.conf.d/zz-multienv-plymouth.conf
+  fi
+  if [[ -f "$PLYMOUTH_DIR/85-multienv-login-restore.hook" ]]; then
+    install -Dm644 "$PLYMOUTH_DIR/85-multienv-login-restore.hook" /etc/pacman.d/hooks/85-multienv-login-restore.hook
+  fi
+  if [[ -d /etc/plymouth && -f "$PLYMOUTH_DIR/multienv-monolith.plymouth" ]] && [[ -f /etc/mkinitcpio.conf.d/zz-multienv-plymouth.conf ]]; then
+    if [[ ! -f /etc/plymouth/plymouthd.conf ]] || ! grep -q '^Theme=multienv-monolith$' /etc/plymouth/plymouthd.conf; then
+      printf '[Daemon]\nTheme=multienv-monolith\n' > /etc/plymouth/plymouthd.conf
+    fi
+  fi
+  if [[ -f /usr/local/share/multienv/sddm-hyprland.lua && -d /etc/sddm.conf.d ]]; then
+    cat > /etc/sddm.conf.d/99-zz-multienv-wayland.conf <<'CONF'
+[General]
+DisplayServer=wayland
+GreeterEnvironment=QT_WAYLAND_SHELL_INTEGRATION=layer-shell
+
+[Wayland]
+CompositorCommand=start-hyprland -- --config /usr/local/share/multienv/sddm-hyprland.lua
+EnableHiDPI=true
+CONF
+    chmod 644 /etc/sddm.conf.d/99-zz-multienv-wayland.conf
+    if command -v systemctl >/dev/null 2>&1; then
+      if systemctl is-enabled --quiet greetd.service 2>/dev/null; then
+        systemctl disable greetd.service >/dev/null 2>&1 || true
+      fi
+      if systemctl list-unit-files sddm.service >/dev/null 2>&1 && ! systemctl is-enabled --quiet sddm.service 2>/dev/null; then
+        systemctl enable --force sddm.service >/dev/null 2>&1 || true
+      fi
+    fi
+  fi
+fi
 
 # Auto-detect Omarchy / XDG current theme state when flags are omitted
 STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"

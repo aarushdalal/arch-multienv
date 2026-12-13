@@ -121,6 +121,15 @@ class RefinementTests(unittest.TestCase):
    self.assertIn('/usr/share/sddm/themes/multienv-selector/icons/brand-logo.svg',dry.stdout)
    self.assertIn('/usr/share/plymouth/themes/multienv-monolith/multienv-monolith.plymouth',dry.stdout)
    self.assertIn('/etc/sddm.conf.d/10-multienv-theme.conf',dry.stdout)
+   guards=subprocess.run([ROOT/'bin/multienv-install','--user','--theme','--plymouth','--wayland-greeter','--protect-updates','--dry-run'],env=dict(os.environ,HOME=folder),capture_output=True,text=True,check=True)
+   for expected in ('/usr/local/share/multienv/sddm-hyprland.lua','/etc/sddm.conf.d/99-zz-multienv-wayland.conf','/etc/mkinitcpio.conf.d/zz-multienv-plymouth.conf','/etc/pacman.d/hooks/85-multienv-login-restore.hook'):
+    self.assertIn(expected,guards.stdout)
+   panel_qml=(ROOT/'sddm/themes/multienv-selector/SecurePanel.qml').read_text(encoding='utf-8')
+   self.assertIn('Screen.devicePixelRatio',panel_qml)
+   self.assertIn('function px(v)',panel_qml)
+   hook_text=(ROOT/'plymouth/multienv-monolith/85-multienv-login-restore.hook').read_text(encoding='utf-8')
+   self.assertIn('When = PostTransaction',hook_text)
+   self.assertIn('--no-initramfs --restore-guards',hook_text)
    out_ply=root/'plymouth_out'
    subprocess.run(['python3',str(ROOT/'plymouth/multienv-monolith/render_assets.py'),'--out-dir',str(out_ply),'--brand','STUDIO'],check=True)
    for name in ('logo.png','card.png','entry.png','lock.png','bullet.png','progress_box.png','progress_bar.png','pulse_pill.png','multienv-monolith.script'):

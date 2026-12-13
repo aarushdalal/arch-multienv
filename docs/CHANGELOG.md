@@ -2,6 +2,16 @@
 
 All notable changes to `arch-multienv` will be documented in this file.
 
+## [1.5.1] - 2026-12-13
+
+- **Update-Resilient SDDM Wayland Greeter & Plymouth Guards**:
+  - Added generic Wayland HiDPI SDDM greeter templates (`sddm/hooks/sddm-hyprland.lua`, `sddm/hooks/99-zz-multienv-wayland.conf.example`) and opt-in installer flag `--wayland-greeter` so `multienv-selector` runs cleanly on Wayland compositors with HiDPI scaling instead of falling back to X11.
+  - Added generic update-protection assets (`plymouth/multienv-monolith/zz-multienv-plymouth.conf`, `plymouth/multienv-monolith/85-multienv-login-restore.hook`) and `--protect-updates` flag so upstream OS updates preserve the `plymouth` initramfs hook, `multienv-monolith` theme, and `sddm.service` prior to initramfs/UKI rebuild hooks (`90-*`).
+  - Added `--restore-guards` self-healing in `bin/multienv-plymouth-sync`.
+- **Adaptive DPI Scaling, Contrast Guard & Greeter Motion Progression**:
+  - Updated `SecurePanel.qml` with `Screen.devicePixelRatio`-aware `uiScale` and `px(v)` layout helpers alongside stronger `mutedColor` contrast guarantees across both Wayland and unscaled XCB outputs.
+  - Added `MotionPreset`, `MotionIntensity`, and `exiting` exit-transition orchestration in `Main.qml`, `SecurePanel.qml`, and `GreeterTests.qml`.
+
 ## [1.5.0] - 2026-11-28
 
 - **Opt-In Brand Logo Slot & `MultiEffect` Icon Tinting in SDDM (`multienv-selector`)**:

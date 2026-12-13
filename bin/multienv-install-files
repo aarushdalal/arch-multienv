@@ -67,7 +67,9 @@ def main():
     parser.add_argument("--plymouth", action="store_true", help="Install optional multienv-monolith Plymouth theme and sync helper")
     parser.add_argument("--plymouth-only", action="store_true", help="Install only the optional Plymouth theme")
     parser.add_argument("--activate-theme", action="store_true", help="Write /etc/sddm.conf.d/10-multienv-theme.conf to enable multienv-selector")
+    parser.add_argument("--wayland-greeter", action="store_true", help="Configure SDDM to run via Wayland Hyprland HiDPI drop-in")
     parser.add_argument("--activate-plymouth", action="store_true", help="Set multienv-monolith as active Plymouth theme via plymouth-set-default-theme")
+    parser.add_argument("--protect-updates", action="store_true", help="Install mkinitcpio hook override and pre-initramfs pacman hook to preserve login/boot screens across OS updates")
     parser.add_argument("--brand", default="", help="Custom top-left brand label for SDDM/Plymouth (default: MULTIENV)")
     parser.add_argument("--brand-tagline", default="", help="Custom tagline next to brand label")
     parser.add_argument("--brand-logo", default="", help="Path to local SVG/image logo to bundle into theme icons/")
@@ -94,8 +96,8 @@ def main():
     if not prefix.is_absolute():
         parser.error("prefix must be absolute")
 
-    theme = args.theme or args.theme_only or args.activate_theme
-    plymouth = args.plymouth or args.plymouth_only or args.activate_plymouth
+    theme = args.theme or args.theme_only or args.activate_theme or args.wayland_greeter
+    plymouth = args.plymouth or args.plymouth_only or args.activate_plymouth or args.protect_updates
     privileged_only = args.theme_only or args.plymouth_only
 
     if (theme or plymouth) and os.geteuid() != 0 and not args.dry_run:
@@ -106,8 +108,12 @@ def main():
             command.append("--plymouth-only")
         if args.activate_theme:
             command.append("--activate-theme")
+        if args.wayland_greeter:
+            command.append("--wayland-greeter")
         if args.activate_plymouth:
             command.append("--activate-plymouth")
+        if args.protect_updates:
+            command.append("--protect-updates")
         if args.brand:
             command += ["--brand", args.brand]
         if args.brand_tagline:
@@ -196,6 +202,13 @@ def main():
         if args.activate_theme:
             dropin = b"[Theme]\nCurrent=multienv-selector\n"
             operations.append((dropin, Path("/etc/sddm.conf.d/10-multienv-theme.conf"), 0o644))
+        if args.wayland_greeter:
+            lua_src = root / "sddm/hooks/sddm-hyprland.lua"
+            wl_conf = root / "sddm/hooks/99-zz-multienv-wayland.conf.example"
+            if lua_src.is_file():
+                operations.append((lua_src.read_bytes(), Path("/usr/local/share/multienv/sddm-hyprland.lua"), 0o644))
+            if wl_conf.is_file():
+                operations.append((wl_conf.read_bytes(), Path("/etc/sddm.conf.d/99-zz-multienv-wayland.conf"), 0o644))
 
     if plymouth:
         ply_src = root / "plymouth/multienv-monolith"
@@ -208,6 +221,13 @@ def main():
             logo_src = Path(args.brand_logo)
             if logo_src.suffix.lower() == ".svg":
                 operations.append((logo_src.read_bytes(), ply_dest / "multienv-logo.svg.tpl", 0o644))
+        if args.protect_updates:
+            mk_dropin = ply_src / "zz-multienv-plymouth.conf"
+            pac_hook = ply_src / "85-multienv-login-restore.hook"
+            if mk_dropin.is_file():
+                operations.append((mk_dropin.read_bytes(), Path("/etc/mkinitcpio.conf.d/zz-multienv-plymouth.conf"), 0o644))
+            if pac_hook.is_file():
+                operations.append((pac_hook.read_bytes(), Path("/etc/pacman.d/hooks/85-multienv-login-restore.hook"), 0o644))
         sync_bin = root / "bin/multienv-plymouth-sync"
         if sync_bin.is_file() and privileged_only:
             operations.append((sync_bin.read_bytes(), Path("/usr/local/bin/multienv-plymouth-sync"), 0o755))

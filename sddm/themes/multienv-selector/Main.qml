@@ -38,7 +38,10 @@ Item {
     }
     readonly property bool validSession: sessions.currentIndex >= 0 && sessions.currentIndex < sessions.count
     readonly property bool fingerprintEnabled: typeof config !== "undefined" && config.Fingerprint === "true"
+    readonly property string motionPreset: (typeof config !== "undefined" && config.MotionPreset && config.MotionPreset.length > 0) ? config.MotionPreset : "cosmic"
+    readonly property string motionIntensity: (typeof config !== "undefined" && config.MotionIntensity && config.MotionIntensity.length > 0) ? config.MotionIntensity : "balanced"
     property bool reducedMotion: typeof config !== "undefined" && config.ReducedMotion === "true"
+    property bool exiting: false
     function login(biometric) {
         if (pending || !validSession || !root.currentUser.trim()) return;
         if (biometric && !fingerprintEnabled) { message = "Fingerprint is unavailable. Enter your password."; return; }
@@ -52,11 +55,11 @@ Item {
     Connections {
         target: sddm
         function onLoginFailed() {
-            root.pending = false; root.biometricPending = false; root.loginFailed = true;
+            root.pending = false; root.biometricPending = false; root.loginFailed = true; root.exiting = false;
             root.message = "Could not sign in. Try your password or press Enter to scan again.";
             panel.passwordText = ""; panel.focusPassword();
         }
-        function onLoginSucceeded() { panel.passwordText = ""; root.message = "Welcome back"; }
+        function onLoginSucceeded() { root.exiting = true; panel.passwordText = ""; root.message = "Welcome back"; }
         function onInformationMessage(message) { root.message = message; }
     }
     ComboBox {
@@ -81,6 +84,9 @@ Item {
         failed: root.loginFailed; message: root.message
         fingerprintAvailable: root.fingerprintEnabled
         reducedMotion: root.reducedMotion
+        motionPreset: root.motionPreset
+        motionIntensity: root.motionIntensity
+        exiting: root.exiting
         allowSleep: false; allowRestart: sddm.canReboot; allowShutdown: sddm.canPowerOff
         sessionIndex: sessions.currentIndex
         sessionNames: { var names = []; for (var i = 0; i < root.choices.length; i++) names.push(root.choices[i].name); return names; }

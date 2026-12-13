@@ -1,10 +1,19 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Effects
+import QtQuick.Window
 import "ThemeColors.js" as ThemeColors
 
 Item {
     id: root
+
+    // Adaptive UI scale: compensates when running unscaled (e.g. X11 1.0x on >=1080p)
+    // while staying 1.0 when the Wayland compositor/Qt already scales DPR > 1.05.
+    readonly property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1.0
+    readonly property real uiScale: (dpr <= 1.05 && width >= 1600 && height >= 900)
+                                    ? Math.max(1.25, Math.min(2.0, height / 750.0))
+                                    : 1.0
+    function px(v) { return Math.round(v * uiScale); }
 
     // Palette Tokens dynamically synchronized from the active wallpaper colors.toml
     readonly property bool isLightTheme: (ThemeColors.palette.mode || "dark") === "light"
@@ -14,7 +23,7 @@ Item {
     readonly property color rawSecondary: ThemeColors.palette.secondary || "#94a3b8"
     readonly property color rawMuted: ThemeColors.palette.muted || "#64748b"
     readonly property color secondaryColor: Math.abs((0.2126 * rawSecondary.r + 0.7152 * rawSecondary.g + 0.0722 * rawSecondary.b) - (0.2126 * surfaceColor.r + 0.7152 * surfaceColor.g + 0.0722 * surfaceColor.b)) >= 0.30 ? rawSecondary : Qt.tint(rawSecondary, Qt.rgba(mainColor.r, mainColor.g, mainColor.b, 0.55))
-    readonly property color mutedColor: Math.abs((0.2126 * rawMuted.r + 0.7152 * rawMuted.g + 0.0722 * rawMuted.b) - (0.2126 * surfaceColor.r + 0.7152 * surfaceColor.g + 0.0722 * surfaceColor.b)) >= 0.22 ? rawMuted : Qt.rgba((secondaryColor.r + rawMuted.r) * 0.5, (secondaryColor.g + rawMuted.g) * 0.5, (secondaryColor.b + rawMuted.b) * 0.5, 1.0)
+    readonly property color mutedColor: Math.abs((0.2126 * rawMuted.r + 0.7152 * rawMuted.g + 0.0722 * rawMuted.b) - (0.2126 * surfaceColor.r + 0.7152 * surfaceColor.g + 0.0722 * surfaceColor.b)) >= 0.24 ? rawMuted : Qt.tint(rawMuted, Qt.rgba(secondaryColor.r, secondaryColor.g, secondaryColor.b, 0.72))
 
     readonly property color accent: ThemeColors.palette.accent || "#38bdf8"
     readonly property color accentHover: ThemeColors.palette.accentHover || "#60a5fa"
@@ -55,6 +64,13 @@ Item {
     property var sessionNames: []
     property int sessionIndex: -1
     property bool reducedMotion: false
+    property string motionPreset: "cosmic"
+    property string motionIntensity: "balanced"
+    property bool exiting: false
+    property real exitProgress: 0.0
+    property real cardProgress: 0.0
+    property real chromeProgress: 0.0
+    property real backdropProgress: 0.0
     property bool centeredLayout: true
     property bool mediaWidgetVisible: false
     property bool allowSleep: false
@@ -66,6 +82,13 @@ Item {
     property bool appeared: false
     readonly property bool compact: width < 960
     readonly property bool hasSessions: sessionNames.length > 0
+
+    GreeterMotion {
+        id: motion
+        preset: root.motionPreset
+        intensity: root.motionIntensity
+        reduced: root.reducedMotion
+    }
 
     signal passwordEdited(string value)
     signal userEdited(string value)
@@ -89,9 +112,90 @@ Item {
         else if (fingerprintAvailable) fingerprintRequested();
     }
 
-    Component.onCompleted: { appeared = true; Qt.callLater(focusPassword); }
+    Component.onCompleted: {
+        appeared = true;
+        if (root.reducedMotion) {
+            backdropProgress = 1.0;
+            cardProgress = 1.0;
+            chromeProgress = 1.0;
+        } else {
+            backdropEnterAnim.start();
+            cardEnterAnim.start();
+            chromeEnterAnim.start();
+        }
+        Qt.callLater(focusPassword);
+    }
     onPasswordTextChanged: { if (password.text !== passwordText) password.text = passwordText; }
     Timer { interval: 1000; repeat: true; running: root.visible; onTriggered: root.now = new Date() }
+
+    onExitingChanged: {
+        if (exiting) {
+            backdropEnterAnim.stop();
+            cardEnterAnim.stop();
+            chromeEnterAnim.stop();
+            if (root.reducedMotion) exitProgress = 1.0;
+            else exitAnim.restart();
+        } else {
+            exitAnim.stop();
+            exitProgress = 0.0;
+        }
+    }
+
+    onReducedMotionChanged: {
+        if (reducedMotion) {
+            backdropEnterAnim.stop();
+            cardEnterAnim.stop();
+            chromeEnterAnim.stop();
+            exitAnim.stop();
+            backdropProgress = 1.0;
+            cardProgress = 1.0;
+            chromeProgress = 1.0;
+            exitProgress = exiting ? 1.0 : 0.0;
+        }
+    }
+
+    NumberAnimation {
+        id: backdropEnterAnim
+        target: root
+        property: "backdropProgress"
+        from: 0.0
+        to: 1.0
+        duration: root.reducedMotion ? 1 : Math.max(220, motion.duration)
+        easing.type: Easing.OutCubic
+    }
+
+    NumberAnimation {
+        id: cardEnterAnim
+        target: root
+        property: "cardProgress"
+        from: 0.0
+        to: 1.0
+        duration: root.reducedMotion ? 1 : motion.duration
+        easing.type: motion.curve
+    }
+
+    SequentialAnimation {
+        id: chromeEnterAnim
+        PauseAnimation { duration: root.reducedMotion ? 0 : 45 }
+        NumberAnimation {
+            target: root
+            property: "chromeProgress"
+            from: 0.0
+            to: 1.0
+            duration: root.reducedMotion ? 1 : Math.max(180, motion.duration)
+            easing.type: Easing.OutCubic
+        }
+    }
+
+    NumberAnimation {
+        id: exitAnim
+        target: root
+        property: "exitProgress"
+        from: 0.0
+        to: 1.0
+        duration: root.reducedMotion ? 1 : 200
+        easing.type: Easing.InOutCubic
+    }
 
     // On login failure: trigger visceral subtle shake animation
     onFailedChanged: {
@@ -116,57 +220,81 @@ Item {
         }
     }
 
-    // --- Active Wallpaper Image with Rich Smooth Atmospheric Blur ---
+    readonly property real blurMix: root.backdropProgress * (1.0 - root.exitProgress)
+
+    // --- Sharp Base Wallpaper (keeps backdrop visible instead of fading to black) ---
     Image {
-        id: bgImage
+        id: sharpBgImage
         anchors.fill: parent
-        source: (root.backgroundPath.indexOf(":") > 0 ? "" : "file://") + root.backgroundPath
+        source: root.fallbackBackgroundPath ? ((root.fallbackBackgroundPath.indexOf(":") > 0 ? "" : "file://") + root.fallbackBackgroundPath) : ""
         fillMode: Image.PreserveAspectCrop
         sourceSize.width: Math.min(1920, Math.max(1, root.width))
         asynchronous: false
         cache: false
-        onStatusChanged: {
-            if (status === Image.Error && source.toString().indexOf("_blurred") !== -1) {
-                source = (root.fallbackBackgroundPath.indexOf(":") > 0 ? "" : "file://") + root.fallbackBackgroundPath;
+        opacity: status === Image.Ready ? 1.0 : 0.0
+    }
+
+    // --- Active Wallpaper Image with Smooth Blur Ramp ---
+    Item {
+        id: backdropLayer
+        anchors.fill: parent
+        opacity: sharpBgImage.status === Image.Ready ? root.blurMix : 1.0
+        scale: root.reducedMotion ? 1.0 : (1.015 - 0.015 * root.backdropProgress + 0.015 * root.exitProgress)
+
+        Image {
+            id: bgImage
+            anchors.fill: parent
+            source: (root.backgroundPath.indexOf(":") > 0 ? "" : "file://") + root.backgroundPath
+            fillMode: Image.PreserveAspectCrop
+            sourceSize.width: Math.min(1920, Math.max(1, root.width))
+            asynchronous: false
+            cache: false
+            onStatusChanged: {
+                if (status === Image.Error && source.toString().indexOf("_blurred") !== -1) {
+                    source = (root.fallbackBackgroundPath.indexOf(":") > 0 ? "" : "file://") + root.fallbackBackgroundPath;
+                }
             }
         }
-    }
 
-    MultiEffect {
-        anchors.fill: parent
-        source: bgImage
-        autoPaddingEnabled: false
-        blurEnabled: bgImage.status === Image.Ready
-        blur: bgImage.source.toString().indexOf("_blurred") !== -1 ? 0.22 : 0.65
-        blurMax: 48
-        blurMultiplier: 1.0
-        opacity: bgImage.status === Image.Ready ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 300 } }
-    }
+        MultiEffect {
+            anchors.fill: parent
+            source: bgImage
+            autoPaddingEnabled: false
+            blurEnabled: bgImage.status === Image.Ready
+            blur: (bgImage.source.toString().indexOf("_blurred") !== -1 ? 0.22 : 0.65) * root.blurMix
+            blurMax: 48
+            blurMultiplier: 1.0
+            opacity: bgImage.status === Image.Ready ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 300 } }
+        }
 
-    // Atmospheric Vignette & Scrim Overlay for optimal legibility (preserves artwork luminescence)
-    Rectangle {
-        anchors.fill: parent
-        gradient: Gradient {
-            orientation: Gradient.Vertical
-            GradientStop { position: 0.0; color: root.isLightTheme ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(0, 0, 0, 0.24) }
-            GradientStop { position: 0.4; color: root.isLightTheme ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(0, 0, 0, 0.08) }
-            GradientStop { position: 0.7; color: root.isLightTheme ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.12) }
-            GradientStop { position: 1.0; color: root.isLightTheme ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(0, 0, 0, 0.30) }
+        // Atmospheric Vignette & Scrim Overlay for optimal legibility (preserves artwork luminescence)
+        Rectangle {
+            anchors.fill: parent
+            opacity: root.blurMix
+            gradient: Gradient {
+                orientation: Gradient.Vertical
+                GradientStop { position: 0.0; color: root.isLightTheme ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(0, 0, 0, 0.24) }
+                GradientStop { position: 0.4; color: root.isLightTheme ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(0, 0, 0, 0.08) }
+                GradientStop { position: 0.7; color: root.isLightTheme ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.12) }
+                GradientStop { position: 1.0; color: root.isLightTheme ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(0, 0, 0, 0.30) }
+            }
         }
     }
 
     // Top Navigation / Header (Separate Floating Element Above Blurred Background)
     Row {
-        x: Math.max(32, root.width * 0.05)
-        y: 24
-        spacing: 11
+        x: Math.max(root.px(32), root.width * 0.05)
+        y: root.px(24)
+        spacing: root.px(11)
+        opacity: root.chromeProgress * (1.0 - root.exitProgress)
+        transform: Translate { y: root.reducedMotion ? 0 : ((1.0 - root.chromeProgress) * -8 - root.exitProgress * 8) }
 
         // Optional Opt-In Brand Logo SVG
         Item {
             visible: root.brandLogo.length > 0
-            width: 26
-            height: 26
+            width: root.px(26)
+            height: root.px(26)
             anchors.verticalCenter: parent.verticalCenter
 
             Image {
@@ -176,7 +304,7 @@ Item {
                 visible: !root.brandLogoColorize
                 source: root.brandLogo.length === 0 ? "" : ((root.brandLogo.indexOf(":") > 0 ? "" : (root.brandLogo.charAt(0) === "/" ? "file://" : "")) + root.brandLogo)
                 fillMode: Image.PreserveAspectFit
-                sourceSize: Qt.size(26, 26)
+                sourceSize: Qt.size(root.px(26), root.px(26))
                 cache: false
                 asynchronous: false
             }
@@ -193,13 +321,13 @@ Item {
         // Default Minimal Dot Indicator (when no custom BrandLogo is configured)
         Rectangle {
             visible: root.brandLogo.length === 0
-            width: 7; height: 7; radius: 3.5
+            width: root.px(7); height: root.px(7); radius: root.px(3.5)
             color: root.accent
             anchors.verticalCenter: parent.verticalCenter
 
             Rectangle {
                 anchors.centerIn: parent
-                width: 13; height: 13; radius: 6.5
+                width: root.px(13); height: root.px(13); radius: root.px(6.5)
                 color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.25)
             }
         }
@@ -209,8 +337,8 @@ Item {
             text: root.brand
             color: root.mainColor
             font.family: "Noto Sans"
-            font.pixelSize: 12
-            font.letterSpacing: 2.4
+            font.pixelSize: root.px(12)
+            font.letterSpacing: 2.4 * root.uiScale
             font.weight: Font.Bold
             anchors.verticalCenter: parent.verticalCenter
             style: root.isLightTheme ? Text.Normal : Text.Outline
@@ -218,7 +346,7 @@ Item {
         }
 
         Rectangle {
-            width: 1; height: 11
+            width: 1; height: root.px(11)
             color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.35)
             anchors.verticalCenter: parent.verticalCenter
         }
@@ -227,8 +355,8 @@ Item {
             text: root.brandTagline
             color: root.secondaryColor
             font.family: "Noto Sans"
-            font.pixelSize: 10
-            font.letterSpacing: 2
+            font.pixelSize: root.px(10)
+            font.letterSpacing: 2 * root.uiScale
             anchors.verticalCenter: parent.verticalCenter
         }
     }
@@ -236,20 +364,22 @@ Item {
     // Top Right Host Status Pill
     Rectangle {
         anchors.right: parent.right
-        anchors.rightMargin: Math.max(32, root.width * 0.05)
+        anchors.rightMargin: Math.max(root.px(32), root.width * 0.05)
         anchors.top: parent.top
-        anchors.topMargin: 24
-        height: 26
-        width: hostLabel.implicitWidth + 24
-        radius: 13
+        anchors.topMargin: root.px(24)
+        height: root.px(26)
+        width: hostLabel.implicitWidth + root.px(24)
+        radius: root.px(13)
         color: root.isLightTheme ? Qt.rgba(1, 1, 1, 0.65) : Qt.rgba(root.canvasColor.r, root.canvasColor.g, root.canvasColor.b, 0.72)
         border.color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.24)
+        opacity: root.chromeProgress * (1.0 - root.exitProgress)
+        transform: Translate { y: root.reducedMotion ? 0 : ((1.0 - root.chromeProgress) * -8 - root.exitProgress * 8) }
 
         Row {
             anchors.centerIn: parent
-            spacing: 7
+            spacing: root.px(7)
             Rectangle {
-                width: 6; height: 6; radius: 3
+                width: root.px(6); height: root.px(6); radius: root.px(3)
                 color: ThemeColors.palette.green || "#10b981"
                 anchors.verticalCenter: parent.verticalCenter
             }
@@ -258,8 +388,8 @@ Item {
                 text: "ARCH LINUX • HYPRLAND"
                 color: root.secondaryColor
                 font.family: "Noto Sans"
-                font.pixelSize: 10
-                font.letterSpacing: 1.2
+                font.pixelSize: root.px(10)
+                font.letterSpacing: 1.2 * root.uiScale
                 font.weight: Font.Medium
             }
         }
@@ -280,26 +410,31 @@ Item {
     Item {
         id: card
         objectName: "floatingCard"
-        width: Math.min(390, root.width - 40)
-        height: contentCol.implicitHeight + 52
+        width: Math.min(root.px(390), root.width - root.px(40))
+        height: contentCol.implicitHeight + root.px(52)
         anchors.centerIn: parent
-        anchors.verticalCenterOffset: root.height > 900 ? -20 : -10
+        anchors.verticalCenterOffset: root.height > 900 ? -root.px(20) : -root.px(10)
 
-        opacity: root.appeared ? 1 : 0
-        scale: root.appeared ? 1 : 0.96
-        transform: Translate {
-            id: cardTranslate
-            x: 0
-            y: root.reducedMotion ? 0 : (1 - (root.appeared ? 1 : 0)) * 8
-        }
-        Behavior on opacity { NumberAnimation { duration: root.reducedMotion ? 1 : 240; easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: root.reducedMotion ? 1 : 280; easing.type: Easing.OutBack } }
+        opacity: root.cardProgress * (1.0 - root.exitProgress)
+        scale: root.exiting ? (1.0 - 0.05 * root.exitProgress) : (root.reducedMotion ? 1.0 : (motion.initialScale + (1.0 - motion.initialScale) * root.cardProgress))
+        transform: [
+            Translate {
+                id: cardTranslate
+                x: 0
+                y: 0
+            },
+            Translate {
+                id: cardMotionTranslate
+                x: root.reducedMotion || root.exiting ? 0 : ((1.0 - root.cardProgress) * motion.xOffset)
+                y: root.reducedMotion ? 0 : (root.exiting ? (-14 * root.exitProgress) : ((1.0 - root.cardProgress) * motion.yOffset))
+            }
+        ]
 
         // Multi-Layer Ambient Depth Drop Shadow
         Rectangle {
             anchors.fill: parent
-            anchors.margins: -4
-            radius: 32
+            anchors.margins: -root.px(4)
+            radius: root.px(32)
             color: "#000000"
             opacity: 0.50
             scale: 0.98
@@ -309,7 +444,7 @@ Item {
         Rectangle {
             id: cardBackground
             anchors.fill: parent
-            radius: 28
+            radius: root.px(28)
             gradient: Gradient {
                 orientation: Gradient.Vertical
                 GradientStop { 
@@ -333,22 +468,22 @@ Item {
 
         Column {
             id: contentCol
-            width: parent.width - 48
+            width: parent.width - root.px(48)
             anchors.centerIn: parent
-            spacing: 16
+            spacing: root.px(16)
 
             // Digital Clock & Date Section
             Column {
                 width: parent.width
-                spacing: 4
+                spacing: root.px(4)
 
                 Text {
                     width: parent.width
                     text: Qt.formatDateTime(root.now, root.timeFormat)
                     color: root.mainColor
                     font.family: "Noto Sans Light"
-                    font.letterSpacing: -2.5
-                    font.pixelSize: Math.min(72, root.height * 0.11)
+                    font.letterSpacing: -2.5 * root.uiScale
+                    font.pixelSize: Math.min(root.px(72), root.height * 0.11)
                     horizontalAlignment: Text.AlignHCenter
                     style: Text.Outline
                     styleColor: Qt.rgba(0, 0, 0, 0.6)
@@ -359,8 +494,8 @@ Item {
                     text: Qt.formatDateTime(root.now, root.dateFormat)
                     color: root.secondaryColor
                     font.family: "Noto Sans"
-                    font.pixelSize: 12
-                    font.letterSpacing: 0.8
+                    font.pixelSize: root.px(12)
+                    font.letterSpacing: 0.8 * root.uiScale
                     horizontalAlignment: Text.AlignHCenter
                     style: Text.Outline
                     styleColor: Qt.rgba(0, 0, 0, 0.4)
@@ -370,11 +505,11 @@ Item {
             // User Identity & Avatar Disc Section
             Column {
                 width: parent.width
-                spacing: 8
+                spacing: root.px(8)
 
                 // Circular Frosted Glass Avatar Disk with Pure SVG Vector Icon
                 Rectangle {
-                    width: 52; height: 52; radius: 26
+                    width: root.px(52); height: root.px(52); radius: root.px(26)
                     anchors.horizontalCenter: parent.horizontalCenter
                     color: Qt.rgba(0, 0, 0, 0.35)
                     border.color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.22)
@@ -383,8 +518,8 @@ Item {
                     // Breathing focus halo
                     Rectangle {
                         anchors.fill: parent
-                        anchors.margins: -3
-                        radius: 29
+                        anchors.margins: -root.px(3)
+                        radius: root.px(29)
                         color: "transparent"
                         border.color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.45)
                         border.width: 1.5
@@ -395,10 +530,10 @@ Item {
                     Image {
                         id: userIconImg
                         anchors.centerIn: parent
-                        width: 24; height: 24
+                        width: root.px(24); height: root.px(24)
                         source: "icons/user.svg"
                         fillMode: Image.PreserveAspectFit
-                        sourceSize: Qt.size(24, 24)
+                        sourceSize: Qt.size(root.px(24), root.px(24))
                     }
                     MultiEffect {
                         anchors.fill: userIconImg
@@ -414,7 +549,7 @@ Item {
                     text: root.userName.length > 0 ? root.userName : "User"
                     color: root.mainColor
                     font.family: "Noto Sans"
-                    font.pixelSize: 14
+                    font.pixelSize: root.px(14)
                     font.weight: Font.DemiBold
                     horizontalAlignment: Text.AlignHCenter
                 }
@@ -424,20 +559,20 @@ Item {
                     id: username
                     objectName: "usernameField"
                     visible: root.editUser
-                    width: Math.min(220, parent.width)
-                    height: 32
+                    width: Math.min(root.px(220), parent.width)
+                    height: root.px(32)
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: root.userName || ""
                     color: root.mainColor
                     placeholderText: "Username"
                     placeholderTextColor: root.mutedColor
                     font.family: "Noto Sans"
-                    font.pixelSize: 12
+                    font.pixelSize: root.px(12)
                     horizontalAlignment: TextInput.AlignHCenter
                     readOnly: root.busy
                     Accessible.name: "Username"
                     background: Rectangle {
-                        radius: 8
+                        radius: root.px(8)
                         color: root.fieldBg
                         border.width: username.activeFocus ? 1.5 : 1
                         border.color: username.activeFocus ? root.accent : root.fieldBorder
@@ -452,23 +587,25 @@ Item {
                 id: sessionTrack
                 visible: root.hasSessions
                 width: parent.width
-                height: 38
-                radius: 19
+                height: root.px(38)
+                radius: root.px(19)
                 color: root.sessionInactiveBg
                 border.color: root.fieldBorder
                 border.width: 1
 
-                readonly property real tabWidth: (width - 6 - (root.sessionNames.length - 1) * 4) / Math.max(1, root.sessionNames.length)
+                readonly property real tabMargin: root.px(3)
+                readonly property real tabGap: root.px(4)
+                readonly property real tabWidth: (width - tabMargin * 2 - (root.sessionNames.length - 1) * tabGap) / Math.max(1, root.sessionNames.length)
 
                 // Smooth Sliding Active Pill Indicator
                 Rectangle {
                     id: sessionSlider
                     visible: root.hasSessions && root.sessionIndex >= 0
                     width: sessionTrack.tabWidth
-                    height: sessionTrack.height - 6
-                    y: 3
-                    x: 3 + (root.sessionIndex * (sessionTrack.tabWidth + 4))
-                    radius: 16
+                    height: sessionTrack.height - sessionTrack.tabMargin * 2
+                    y: sessionTrack.tabMargin
+                    x: sessionTrack.tabMargin + (root.sessionIndex * (sessionTrack.tabWidth + sessionTrack.tabGap))
+                    radius: root.px(16)
                     color: root.sessionActiveBg
                     border.color: root.accent
                     border.width: 1
@@ -483,8 +620,8 @@ Item {
 
                 Row {
                     anchors.fill: parent
-                    anchors.margins: 3
-                    spacing: 4
+                    anchors.margins: sessionTrack.tabMargin
+                    spacing: sessionTrack.tabGap
 
                     Repeater {
                         model: root.sessionNames
@@ -510,9 +647,9 @@ Item {
 
                             contentItem: Row {
                                 anchors.centerIn: parent
-                                spacing: 6
+                                spacing: root.px(6)
                                 Rectangle {
-                                    width: 5; height: 5; radius: 2.5
+                                    width: root.px(5); height: root.px(5); radius: root.px(2.5)
                                     color: root.accent
                                     visible: root.sessionIndex === envBtn.index
                                     anchors.verticalCenter: parent.verticalCenter
@@ -521,7 +658,7 @@ Item {
                                     text: envBtn.text
                                     color: root.sessionIndex === envBtn.index ? root.mainColor : root.secondaryColor
                                     font.family: "Noto Sans"
-                                    font.pixelSize: 11
+                                    font.pixelSize: root.px(11)
                                     font.weight: root.sessionIndex === envBtn.index ? Font.DemiBold : Font.Normal
                                     anchors.verticalCenter: parent.verticalCenter
                                     elide: Text.ElideRight
@@ -536,8 +673,8 @@ Item {
             Rectangle {
                 id: passwordBox
                 width: parent.width
-                height: 48
-                radius: 14
+                height: root.px(48)
+                radius: root.px(14)
                 color: root.fieldBg
                 border.width: password.activeFocus ? 1.5 : 1
                 border.color: root.failed ? root.errorColor : password.activeFocus ? root.fieldBorderActive : root.fieldBorder
@@ -545,12 +682,12 @@ Item {
 
                 Row {
                     anchors.fill: parent
-                    anchors.leftMargin: 14
-                    anchors.rightMargin: 6
-                    spacing: 8
+                    anchors.leftMargin: root.px(14)
+                    anchors.rightMargin: root.px(6)
+                    spacing: root.px(8)
 
                     Item {
-                        width: 16; height: 16
+                        width: root.px(16); height: root.px(16)
                         anchors.verticalCenter: parent.verticalCenter
                         opacity: password.activeFocus ? 1.0 : 0.72
                         Behavior on opacity { NumberAnimation { duration: 140 } }
@@ -560,7 +697,7 @@ Item {
                             anchors.fill: parent
                             source: "icons/lock.svg"
                             fillMode: Image.PreserveAspectFit
-                            sourceSize: Qt.size(16, 16)
+                            sourceSize: Qt.size(root.px(16), root.px(16))
                         }
                         MultiEffect {
                             anchors.fill: lockIconImg
@@ -573,7 +710,7 @@ Item {
                     TextField {
                         id: password
                         objectName: "passwordField"
-                        width: parent.width - 66
+                        width: parent.width - root.px(66)
                         height: parent.height
                         text: root.passwordText
                         echoMode: TextInput.Password
@@ -583,7 +720,7 @@ Item {
                         maximumLength: 1024
                         color: root.mainColor
                         font.family: "Noto Sans"
-                        font.pixelSize: 15
+                        font.pixelSize: root.px(15)
                         verticalAlignment: TextInput.AlignVCenter
                         placeholderText: root.busy ? "Authenticating…" : "Enter password"
                         placeholderTextColor: root.mutedColor
@@ -617,8 +754,8 @@ Item {
                     Button {
                         id: unlock
                         objectName: "unlockButton"
-                        width: 36
-                        height: 36
+                        width: root.px(36)
+                        height: root.px(36)
                         anchors.verticalCenter: parent.verticalCenter
                         enabled: !root.busy
                         text: root.actionText
@@ -626,7 +763,7 @@ Item {
                         onClicked: root.submit()
 
                         background: Rectangle {
-                            radius: 10
+                            radius: root.px(10)
                             color: unlock.down ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.30) : (password.length > 0 || unlock.activeFocus || unlock.hovered ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.20) : Qt.rgba(0, 0, 0, 0.25))
                             border.color: unlock.activeFocus ? root.accent : (password.length > 0 ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.45) : Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.18))
                             border.width: 1
@@ -636,7 +773,7 @@ Item {
 
                         contentItem: Item {
                             anchors.centerIn: parent
-                            width: 16; height: 16
+                            width: root.px(16); height: root.px(16)
                             opacity: (password.length > 0 || unlock.hovered || unlock.activeFocus) ? 0.95 : 0.55
                             Behavior on opacity { NumberAnimation { duration: 120 } }
 
@@ -645,7 +782,7 @@ Item {
                                 anchors.fill: parent
                                 source: "icons/arrow-right.svg"
                                 fillMode: Image.PreserveAspectFit
-                                sourceSize: Qt.size(16, 16)
+                                sourceSize: Qt.size(root.px(16), root.px(16))
                             }
                             MultiEffect {
                                 anchors.fill: arrowIconImg
@@ -662,25 +799,25 @@ Item {
             Button {
                 id: fingerprint
                 width: parent.width
-                height: 26
+                height: root.px(26)
                 visible: root.fingerprintAvailable
                 text: root.fingerprintBusy ? "Touch reader now…" : "Touch sensor or press Enter to scan"
                 enabled: !root.busy
                 onClicked: root.fingerprintRequested()
 
                 background: Rectangle {
-                    radius: 7
+                    radius: root.px(7)
                     color: fingerprint.activeFocus || fingerprint.hovered ? root.buttonHoverBg : "transparent"
                     border.color: fingerprint.activeFocus ? root.accent : "transparent"
                 }
 
                 contentItem: Row {
                     anchors.centerIn: parent
-                    spacing: 7
+                    spacing: root.px(7)
 
                     // Breathing Pure SVG Fingerprint Glyph
                     Item {
-                        width: 15; height: 15
+                        width: root.px(15); height: root.px(15)
                         anchors.verticalCenter: parent.verticalCenter
                         opacity: root.fingerprintBusy ? 1.0 : breathingPulse.opacityVal
 
@@ -689,7 +826,7 @@ Item {
                             anchors.fill: parent
                             source: "icons/fingerprint.svg"
                             fillMode: Image.PreserveAspectFit
-                            sourceSize: Qt.size(15, 15)
+                            sourceSize: Qt.size(root.px(15), root.px(15))
                         }
                         MultiEffect {
                             anchors.fill: fpIconImg
@@ -715,7 +852,7 @@ Item {
                         text: fingerprint.text
                         color: fingerprint.hovered ? root.mainColor : root.mutedColor
                         font.family: "Noto Sans"
-                        font.pixelSize: 11
+                        font.pixelSize: root.px(11)
                         anchors.verticalCenter: parent.verticalCenter
                     }
                 }
@@ -724,8 +861,8 @@ Item {
             // Status / Error Toast Message
             Rectangle {
                 width: parent.width
-                height: statusMsg.implicitHeight + 12
-                radius: 10
+                height: statusMsg.implicitHeight + root.px(12)
+                radius: root.px(10)
                 visible: (root.message.length > 0) || root.failed
                 color: root.failed ? root.errorBg : Qt.rgba(0.06, 0.08, 0.12, 0.85)
                 border.color: root.failed ? root.errorBorder : root.buttonBorder
@@ -733,13 +870,13 @@ Item {
                 Text {
                     id: statusMsg
                     anchors.centerIn: parent
-                    width: parent.width - 20
+                    width: parent.width - root.px(20)
                     wrapMode: Text.WordWrap
                     horizontalAlignment: Text.AlignHCenter
                     text: root.message || (root.failed ? "Authentication failed. Try again." : "")
                     color: root.failed ? root.errorColor : root.secondaryColor
                     font.family: "Noto Sans"
-                    font.pixelSize: 11
+                    font.pixelSize: root.px(11)
                 }
             }
         }
@@ -748,9 +885,11 @@ Item {
     // --- Bottom Power Controls (Floating Glass Dock with Pure SVG Icons) ---
     Row {
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 26
+        anchors.bottomMargin: root.px(26)
         anchors.horizontalCenter: parent.horizontalCenter
-        spacing: 12
+        spacing: root.px(12)
+        opacity: root.chromeProgress * (1.0 - root.exitProgress)
+        transform: Translate { y: root.reducedMotion ? 0 : ((1.0 - root.chromeProgress) * 8 + root.exitProgress * 8) }
 
         Repeater {
             model: ["Restart", "Shut down"]
@@ -758,13 +897,13 @@ Item {
                 id: powerBtn
                 required property string modelData
                 text: modelData
-                height: 32
-                width: 108
+                height: root.px(32)
+                width: root.px(108)
                 enabled: !root.busy
                 onClicked: root.powerRequested(text)
 
                 background: Rectangle {
-                    radius: 10
+                    radius: root.px(10)
                     color: powerBtn.activeFocus || powerBtn.hovered ? root.buttonHoverBg : root.buttonBg
                     border.color: powerBtn.activeFocus ? root.accent : root.buttonBorder
                     Behavior on color { ColorAnimation { duration: 100 } }
@@ -772,9 +911,9 @@ Item {
 
                 contentItem: Row {
                     anchors.centerIn: parent
-                    spacing: 7
+                    spacing: root.px(7)
                     Item {
-                        width: 13; height: 13
+                        width: root.px(13); height: root.px(13)
                         anchors.verticalCenter: parent.verticalCenter
                         opacity: powerBtn.hovered ? 1.0 : 0.80
 
@@ -783,7 +922,7 @@ Item {
                             anchors.fill: parent
                             source: powerBtn.text === "Restart" ? "icons/restart.svg" : "icons/power.svg"
                             fillMode: Image.PreserveAspectFit
-                            sourceSize: Qt.size(13, 13)
+                            sourceSize: Qt.size(root.px(13), root.px(13))
                         }
                         MultiEffect {
                             anchors.fill: powerIconImg
@@ -796,7 +935,7 @@ Item {
                         text: powerBtn.text
                         color: powerBtn.hovered ? root.mainColor : root.secondaryColor
                         font.family: "Noto Sans"
-                        font.pixelSize: 11
+                        font.pixelSize: root.px(11)
                         font.weight: Font.Medium
                         anchors.verticalCenter: parent.verticalCenter
                     }
@@ -808,13 +947,15 @@ Item {
     // Bottom Left Keyboard Ribbon
     Text {
         visible: !root.compact
-        x: Math.max(32, root.width * 0.05)
+        x: Math.max(root.px(32), root.width * 0.05)
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 30
+        anchors.bottomMargin: root.px(30)
+        opacity: root.chromeProgress * (1.0 - root.exitProgress)
+        transform: Translate { y: root.reducedMotion ? 0 : ((1.0 - root.chromeProgress) * 8 + root.exitProgress * 8) }
         text: root.hasSessions ? "TAB: Switch Desktop   CTRL+TAB: Controls   ENTER: Sign In   ESC: Clear" : "ENTER: Sign In   ESC: Clear"
         color: root.mutedColor
         font.family: "Noto Sans"
-        font.pixelSize: 10
+        font.pixelSize: root.px(10)
         style: Text.Outline
         styleColor: Qt.rgba(0, 0, 0, 0.5)
     }
@@ -835,7 +976,7 @@ Item {
 
         background: Rectangle {
             color: root.surfaceColor
-            radius: 14
+            radius: root.px(14)
             border.color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.28)
             border.width: 1
         }
