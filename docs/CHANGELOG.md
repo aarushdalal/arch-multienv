@@ -2,6 +2,13 @@
 
 All notable changes to `arch-multienv` will be documented in this file.
 
+## [1.5.2] - 2026-12-22
+
+- **`systemd-boot` / `omarchy-boot-rebuild` Support in `multienv-plymouth-sync`**:
+  - Prefer `omarchy-boot-rebuild` ahead of legacy `limine-mkinitcpio` and preset-guarded `mkinitcpio -P` (checks `/etc/mkinitcpio.d/*.preset`) so systems migrated to `omarchy-boot-systemd` (`systemd-boot`) rebuild and publish updated LUKS Plymouth initramfs images instead of silently failing with `No presets found in /etc/mkinitcpio.d`.
+  - Fail with a non-zero exit code when no supported initramfs builder is found.
+  - Added `omarchy-boot-systemd` and `systemd-boot-omarchy-signed` triggers to `85-multienv-login-restore.hook`.
+
 ## [1.5.1] - 2026-12-13
 
 - **Update-Resilient SDDM Wayland Greeter & Plymouth Guards**:

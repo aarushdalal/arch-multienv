@@ -172,9 +172,14 @@ if [[ -d "$PLYMOUTH_DIR" ]]; then
 fi
 
 if (( ! NO_INITRAMFS )); then
-  if command -v limine-mkinitcpio >/dev/null 2>&1; then
+  if command -v omarchy-boot-rebuild >/dev/null 2>&1; then
+    nice -n 19 ionice -c 3 omarchy-boot-rebuild
+  elif command -v limine-mkinitcpio >/dev/null 2>&1; then
     nice -n 19 ionice -c 3 limine-mkinitcpio
-  elif command -v mkinitcpio >/dev/null 2>&1; then
+  elif compgen -G '/etc/mkinitcpio.d/*.preset' >/dev/null 2>&1 && command -v mkinitcpio >/dev/null 2>&1; then
     nice -n 19 ionice -c 3 mkinitcpio -P
+  else
+    echo "[multienv-plymouth-sync] ERROR: No supported initramfs builder found (omarchy-boot-rebuild, limine-mkinitcpio, or mkinitcpio presets)." >&2
+    exit 1
   fi
 fi

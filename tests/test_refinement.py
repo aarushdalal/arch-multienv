@@ -130,6 +130,10 @@ class RefinementTests(unittest.TestCase):
    hook_text=(ROOT/'plymouth/multienv-monolith/85-multienv-login-restore.hook').read_text(encoding='utf-8')
    self.assertIn('When = PostTransaction',hook_text)
    self.assertIn('--no-initramfs --restore-guards',hook_text)
+   self.assertIn('omarchy-boot-systemd',hook_text)
+   sync_sh=(ROOT/'bin/multienv-plymouth-sync').read_text(encoding='utf-8')
+   self.assertIn('omarchy-boot-rebuild',sync_sh)
+   self.assertIn('/etc/mkinitcpio.d/*.preset',sync_sh)
    out_ply=root/'plymouth_out'
    subprocess.run(['python3',str(ROOT/'plymouth/multienv-monolith/render_assets.py'),'--out-dir',str(out_ply),'--brand','STUDIO'],check=True)
    for name in ('logo.png','card.png','entry.png','lock.png','bullet.png','progress_box.png','progress_bar.png','pulse_pill.png','multienv-monolith.script'):
