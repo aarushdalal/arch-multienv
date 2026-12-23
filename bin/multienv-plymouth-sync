@@ -5,6 +5,7 @@
 # (multienv-selector) and Plymouth (multienv-monolith).
 # ==============================================================================
 set -euo pipefail
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/sbin:/bin"
 
 DEST_DIR="${MULTIENV_CACHE_DIR:-/var/cache/multienv}"
 DEST_BG="$DEST_DIR/background.png"
@@ -98,11 +99,15 @@ fi
 mkdir -p "$DEST_DIR"
 
 if [[ -n "$BG_SRC" && -f "$BG_SRC" ]]; then
-  cp -L "$BG_SRC" "$DEST_BG"
-  chmod 644 "$DEST_BG"
+  tmp_bg="${DEST_BG}.tmp.$$"
+  cp -L "$BG_SRC" "$tmp_bg"
+  chmod 644 "$tmp_bg"
+  mv -f "$tmp_bg" "$DEST_BG"
   if command -v magick >/dev/null 2>&1; then
-    magick "$DEST_BG" -resize 1920x1080^ -gravity center -extent 1920x1080 -blur 0x20 "$DEST_BLURRED"
-    chmod 644 "$DEST_BLURRED"
+    tmp_blur="${DEST_BLURRED}.tmp.$$"
+    magick "$DEST_BG" -resize 1920x1080^ -gravity center -extent 1920x1080 -blur 0x20 "$tmp_blur"
+    chmod 644 "$tmp_blur"
+    mv -f "$tmp_blur" "$DEST_BLURRED"
   fi
 fi
 

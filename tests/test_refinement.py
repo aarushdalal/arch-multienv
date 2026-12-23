@@ -134,6 +134,14 @@ class RefinementTests(unittest.TestCase):
    sync_sh=(ROOT/'bin/multienv-plymouth-sync').read_text(encoding='utf-8')
    self.assertIn('omarchy-boot-rebuild',sync_sh)
    self.assertIn('/etc/mkinitcpio.d/*.preset',sync_sh)
+   self.assertIn('tmp_blur=',sync_sh)
+   ws_hook=ROOT/'plymouth/multienv-monolith/25-multienv-wallpaper-sync.sh'
+   pu_hook=ROOT/'plymouth/multienv-monolith/25-multienv-post-update-guard.sh'
+   for script in (ws_hook,pu_hook):
+    subprocess.run(['bash','-n',str(script)],check=True)
+   self.assertIn('setsid -f',ws_hook.read_text(encoding='utf-8'))
+   self.assertIn('Boot Sync Failed',ws_hook.read_text(encoding='utf-8'))
+   self.assertIn('--restore-guards',pu_hook.read_text(encoding='utf-8'))
    out_ply=root/'plymouth_out'
    subprocess.run(['python3',str(ROOT/'plymouth/multienv-monolith/render_assets.py'),'--out-dir',str(out_ply),'--brand','STUDIO'],check=True)
    for name in ('logo.png','card.png','entry.png','lock.png','bullet.png','progress_box.png','progress_bar.png','pulse_pill.png','multienv-monolith.script'):

@@ -2,6 +2,14 @@
 
 All notable changes to `arch-multienv` will be documented in this file.
 
+## [1.5.3] - 2026-12-23
+
+- **Atomic Detached Wallpaper Sync & Post-Update Guard**:
+  - Updated `bin/multienv-plymouth-sync` to pin `PATH` and write `background.png` and `background_blurred.png` atomically (`.tmp` + `mv -f`) so SDDM never reads a partial or stale image.
+  - Added `plymouth/multienv-monolith/25-multienv-wallpaper-sync.sh` (atomic palette/SVG/blur updates inside a detached `setsid -f` worker with logging and `"Boot Sync Failed"` notifications, ready for both `theme-set.d/` and `wallpaper-set.d/`).
+  - Added `plymouth/multienv-monolith/25-multienv-post-update-guard.sh` to re-verify `zz-multienv-plymouth.conf`, `85-multienv-login-restore.hook`, `99-zz-multienv-wayland.conf`, `Theme=multienv-monolith`, and `sddm.service` after OS updates.
+  - Includes the refreshed crisp `assets/showcase/boot-unlock-preview.png` render from `3b94f3a`.
+
 ## [1.5.2] - 2026-12-22
 
 - **`systemd-boot` / `omarchy-boot-rebuild` Support in `multienv-plymouth-sync`**:
